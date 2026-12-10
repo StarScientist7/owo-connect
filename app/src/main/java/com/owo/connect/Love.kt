@@ -112,7 +112,7 @@ object Love {
         if (p.getBoolean("dirty", false) && !j.has(d)) j.put(d, JSONObject().put("o", p.getInt("o", 0)).put("s", p.getInt("s", 0)))
         p.edit().remove("day").remove("o").remove("s").remove("dirty").remove("sent").commit()
     }
-    private fun unsent(d: JSONObject) = d.optInt("o") != d.optInt("so", -1) || d.optInt("s") != d.optInt("ss", -1) || d.optInt("u") != d.optInt("su", 0)
+    private fun unsent(d: JSONObject) = d.optInt("o") != d.optInt("so", -1) || d.optInt("s") != d.optInt("ss", -1) || d.optInt("u") != d.optInt("su", 0) || d.optInt("w") != d.optInt("sw", 0)
 
     private fun bump(c: Context, what: String) {
         try {
@@ -135,6 +135,8 @@ object Love {
 
     /** a file was saved (call from anywhere, even with the app closed); sent when the phone is online */
     fun saved(c: Context) = bump(c.applicationContext, "s")
+    /** one jump to another app through the swipe bar (just the count, never which app) */
+    fun switched(c: Context) = bump(c.applicationContext, "w")
 
     private fun country(c: Context): String = try {
         val t = c.getSystemService(TelephonyManager::class.java)
@@ -161,16 +163,17 @@ object Love {
         val todo = days(c) { j ->
             j.keys().asSequence().toList().forEach { k -> if (k < cutoff) j.remove(k) }
             j.keys().asSequence().filter { unsent(j.getJSONObject(it)) }.sortedDescending()
-                .map { it to Triple(j.getJSONObject(it).optInt("o"), j.getJSONObject(it).optInt("s"), j.getJSONObject(it).optInt("u")) }.toList()
+                .map { it to Triple(j.getJSONObject(it).optInt("o"), j.getJSONObject(it).optInt("s"), j.getJSONObject(it).optInt("u")) to j.getJSONObject(it).optInt("w") }.toList()
         }
-        for ((d, osu) in todo) {
-            val (o, s, u) = osu
+        for ((dosu, w) in todo) {
+            val (d, osu) = dosu; val (o, s, u) = osu
             val row = JSONObject().put("v", Updater.current(c).take(20)).put("c", country(c)).put("m", model())
                 .put("a", Build.VERSION.SDK_INT).put("o", o.coerceIn(0, 1000)).put("s", s.coerceIn(0, 10000)).put("u", u.coerceIn(0, 86_400)).put("i", installedBy(c))
+                .apply { if (w > 0) put("w", w.coerceIn(0, 10000)) }
                 .put("t", JSONObject().put(".sv", "timestamp"))
             val (code, _) = http("PUT", node("days/$d/$uid"), row.toString())
             if (code != 200) return                       // try again later
-            days(c) { all -> all.optJSONObject(d)?.put("so", o)?.put("ss", s)?.put("su", u) }
+            days(c) { all -> all.optJSONObject(d)?.put("so", o)?.put("ss", s)?.put("su", u)?.put("sw", w) }
         }
     }
     private fun anyUnsent(c: Context) = try { days(c) { j -> j.keys().asSequence().any { unsent(j.getJSONObject(it)) } } } catch (_: Exception) { false }

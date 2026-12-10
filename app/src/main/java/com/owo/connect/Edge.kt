@@ -71,7 +71,7 @@ object Edge {
         val l = apps(c); if (l.isEmpty()) return
         val i = l.indexOfFirst { it.pkg == Inbox.lastApp }
         val next = l[if (i < 0) (if (by > 0) 0 else l.size - 1) else (i + by + l.size) % l.size]
-        if (Socials.launch(c, next.pkg)) flash(c, next)
+        if (Socials.launch(c, next.pkg)) { flash(c, next); Love.switched(c) }
     }
     /** a small glass chip near the handle: "→ Instagram" */
     private fun flash(c: Context, s: Social) {
@@ -107,7 +107,7 @@ object Edge {
             val n = Inbox.unread(c, s.pkg)
             val cell = FrameLayout(c).apply {
                 setPadding(c.dpi(4), c.dpi(4), c.dpi(4), c.dpi(4)); isClickable = true; contentDescription = s.name
-                setOnClickListener { closeDock(); if (Socials.launch(c, s.pkg)) flash(c, s) }
+                setOnClickListener { closeDock(); if (Socials.launch(c, s.pkg)) { flash(c, s); Love.switched(c) } }
             }
             cell.addView(ImageView(c).apply { setImageDrawable(Socials.icon(c, s.pkg)) }, FrameLayout.LayoutParams(c.dpi(44), c.dpi(44)))
             if (n > 0) cell.addView(TextView(c).apply {

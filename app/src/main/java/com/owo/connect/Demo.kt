@@ -6,6 +6,7 @@ import android.content.Context
 object Demo {
     fun seed(c: Context) {
         if (!BuildConfig.DEBUG) return
+        Socials.set(c, c.packageName, false)          // screenshots show only the real apps' chips
         val now = System.currentTimeMillis(); val min = 60_000L
         fun chat(pkg: String, title: String, group: Boolean, unread: Int, vararg m: Triple<String, String, Long>) {
             val cv = Convo("$pkg|demo-$title", pkg, title, group)
@@ -50,5 +51,25 @@ class DemoPost : android.content.BroadcastReceiver() {
         val n = android.app.Notification.Builder(c, "demo").setSmallIcon(android.R.drawable.sym_action_chat)
             .setStyle(style).addAction(act).setOnlyAlertOnce(true).build()
         nm.notify(from.hashCode(), n)
+    }
+}
+
+/** test copies only: `am broadcast -n <pkg>/com.owo.connect.MascotShot` draws OWO's portrait into files/mascot/ (site pictures) */
+class MascotShot : android.content.BroadcastReceiver() {
+    override fun onReceive(c: Context, i: android.content.Intent) {
+        if (!BuildConfig.DEBUG) return
+        val dir = java.io.File(c.filesDir, "mascot").apply { mkdirs() }
+        Pal.sync(c)
+        for ((name, bg) in listOf("connect" to 0xFF161C2C.toInt(), "connect-cut" to 0)) {
+            val s = i.getIntExtra("size", 220)
+            val v = Owo(c, portrait = true)
+            v.measure(android.view.View.MeasureSpec.makeMeasureSpec(s, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(s, android.view.View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, s, s)
+            val b = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b); if (bg != 0) cv.drawColor(bg)
+            cv.translate(s * 0.09f, s * 0.06f); cv.scale(0.82f, 0.82f)     // portrait fills its box; leave room like the other mascots
+            v.draw(cv)
+            java.io.File(dir, "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 }

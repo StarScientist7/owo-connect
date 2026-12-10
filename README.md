@@ -67,7 +67,7 @@ Your messages, names and pictures stay on your phone. They are never uploaded an
 So the developer can see how many phones use OWO CONNECT (right now, and ever), the app sends a few **anonymous** numbers to the OWO stats server (Google Firebase):
 
 - a random ID made on first launch (not linked to your name, number, Google account or phone serial)
-- once a day: the app version, your country (from the mobile network or SIM, not GPS), phone model, Android version, which app installed it, how many times you opened it, how long it was on screen, and how many replies you sent (just the count)
+- once a day: the app version, your country (from the mobile network or SIM, not GPS), phone model, Android version, which app installed it, how many times you opened it, how long it was on screen, and how many replies you sent and how many times you switched apps with the swipe bar (just the counts, never which app or what you wrote)
 - while the app is on screen: a tiny "I'm here" ping every 3 seconds, so the live count stays accurate (nothing when the app is closed)
 - if the app crashes: a short note of what broke in OWO's own code, with links, numbers and paths blanked out
 

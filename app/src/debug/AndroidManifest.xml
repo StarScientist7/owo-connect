@@ -5,5 +5,6 @@
     <application>
         <receiver android:name="com.owo.connect.WidgetPreview" android:exported="true" />
         <receiver android:name="com.owo.connect.DemoPost" android:exported="true" />
+        <receiver android:name="com.owo.connect.MascotShot" android:exported="true" />
     </application>
 </manifest>
