@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Two chats meeting: a mint bubble behind, a white OWO bubble in front (O w O) -->
+    <path android:pathData="M54,30 h18 a10,10 0 0,1 10,10 v10 a10,10 0 0,1 -10,10 h-2 l1,7 l-8,-7 h-9 a10,10 0 0,1 -10,-10 v-10 a10,10 0 0,1 10,-10 z" android:fillColor="#2BD9A4"/>
+    <path android:pathData="M36,40 h26 a12,12 0 0,1 12,12 v12 a12,12 0 0,1 -12,12 h-15 l-10,9 l1,-9 h-2 a12,12 0 0,1 -12,-12 v-12 a12,12 0 0,1 12,-12 z" android:fillColor="#FFFFFF"/>
+    <path android:pathData="M37.5,57 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0 z M52.1,57 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0 z" android:strokeColor="#2A1F8F" android:strokeWidth="2.6"/>
+    <path android:pathData="M43.5,65 l2.8,3.2 l2.7,-2.8 l2.7,2.8 l2.8,-3.2" android:strokeColor="#2A1F8F" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Owo" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#5B46F0</item>
+        <item name="android:windowBackground">#FFF3F5FA</item>
+    </style>
+</resources>
