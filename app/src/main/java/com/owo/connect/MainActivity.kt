@@ -165,8 +165,9 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ the OWO kit
-    private fun nudges() {
+    private fun nudges() { var ks = 0
         if (Crash.unseen(this)) root.post { if (!isFinishing) Kit.crash(this) }
+        else if (wasWelcomed && Love.newKeepsake(this).also { ks = it } > 0) root.post { if (!isFinishing) Kit.keepsake(this, ks) }
         else if (Love.newFriends(this) > 0) root.post { if (!isFinishing) Kit.cheer(this) }
         else if (wasWelcomed && Love.shouldAskInvite(this)) root.post { if (!isFinishing && screen == "home") Kit.inviteAsk(this) }
         else if (wasWelcomed && !WhatsNew.shownNow && TipJar.due(this)) root.post { if (!isFinishing && screen == "home") Kit.tip(this) }
@@ -191,6 +192,7 @@ class MainActivity : Activity() {
             Stop("your apps", "Every chat app on your phone, with its unread count. Tap one to see only its chats. Tap All to see everyone.", { listOfNotNull(appsV) }),
             Stop("one inbox", "Everyone who wrote to you, newest first. Tap a chat to read it and reply right here. Your reply goes out through the real app.", { listOfNotNull(listV) }),
             Stop("the swipe bar", "A slim bar on the edge of your screen, on top of every app. Swipe it up or down to jump between your apps. Tap it to see them all.", { listOfNotNull(edgeV ?: toolsV) }),
+            Stop("keepsakes", "Friends who type your invite code earn you keepsakes: 5 friends get you the Silver Pin, 20 get you the Gold Crown plus OWO's gold headset. Your code and how close you are live under the dots.", { listOfNotNull(toolsV) }),
             Stop("share and  i ", "The dots share OWO CONNECT with a friend. The squares choose your apps and their order. The  i  holds updates, back up and this tour.", { listOfNotNull(toolsV) }))) }
     }
 
@@ -427,6 +429,24 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ your apps
+    /** pick any app to put on the swipe bar (bar only: its notifications never come into CONNECT) */
+    private fun addAppSheet(done: () -> Unit) {
+        val (dlg, box) = openSheet()
+        box.addView(label("Add to the swipe bar", 21f, Pal.navy, DISPLAY).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
+        box.addView(label("Any app, one swipe away. It only joins the bar: its messages stay out of your inbox.", 13.5f, Pal.ink2, MED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }, lin(MATCH, WRAP).apply { topMargin = dpi(4) })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val apps = Socials.addable(this)
+        if (apps.isEmpty()) list.addView(label("Every app is already on your bar. Impressive.", 14f, Pal.navy, MED).apply { gravity = Gravity.CENTER })
+        apps.forEach { s ->
+            list.addView(LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(7), 0, dpi(7)); background = ripple(null, dp(14f)); isClickable = true
+                addView(ImageView(this@MainActivity).apply { setImageDrawable(Socials.icon(this@MainActivity, s.pkg)) }, lin(dpi(34), dpi(34)))
+                addView(label(s.name, 15.5f, Pal.navy, HEAD), lin(0, WRAP, 1f).apply { leftMargin = dpi(12) })
+                addView(label("Add", 14f, Pal.rust, HEAD))
+                setOnClickListener { Socials.addCustom(this@MainActivity, s.pkg); dlg.dismiss(); owoSay("${s.name} is on the bar now. one swipe away 👆", true); done() } }, lin(MATCH, WRAP))
+        }
+        box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        dlg.show()
+    }
     private fun appsSheet() {
         val (dlg, box) = openSheet()
         box.addView(label("Your apps", 21f, Pal.navy, DISPLAY).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
@@ -435,7 +455,7 @@ class MainActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun fill() {
             list.removeAllViews()
-            val all = Socials.installed(this)
+            val all = Socials.installed(this, true)
             if (all.isEmpty()) list.addView(label("No chat apps on this phone yet. Install WhatsApp, Instagram or friends and they show up here.", 14f, Pal.navy, MED).apply { gravity = Gravity.CENTER })
             all.forEachIndexed { i, s ->
                 val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(6), 0, dpi(6)) }
@@ -451,10 +471,12 @@ class MainActivity : Activity() {
                 r.addView(arrow("down", 1, i < all.size - 1), lin(dpi(34), dpi(34)))
                 r.addView(Switch(this).apply {
                     isChecked = Socials.on(this@MainActivity, s.pkg); contentDescription = "Show ${s.name}"
-                    setOnCheckedChangeListener { _, on -> Socials.set(this@MainActivity, s.pkg, on); refresh() }
+                    setOnCheckedChangeListener { _, on -> if (s.custom && !on) { Socials.removeCustom(this@MainActivity, s.pkg); fill() } else Socials.set(this@MainActivity, s.pkg, on); refresh(); Edge.poke() }
                 }, lin(WRAP, WRAP).apply { leftMargin = dpi(6) })
                 list.addView(r, lin(MATCH, WRAP))
             }
+            list.addView(label("+ Add any app to the swipe bar", 15f, Pal.rust, HEAD).apply { gravity = Gravity.CENTER; setPadding(0, dpi(14), 0, dpi(4)); isClickable = true
+                setOnClickListener { addAppSheet { fill(); refresh(); Edge.poke() } } }, lin(MATCH, WRAP))
         }
         fill()
         box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(14) })

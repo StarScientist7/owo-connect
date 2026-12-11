@@ -66,7 +66,7 @@ object Edge {
     }
 
     // ------------------------------------------------------------------ switching
-    private fun apps(c: Context) = Socials.followed(c)
+    private fun apps(c: Context) = Socials.bar(c)
     private fun jump(c: Context, by: Int) {
         val l = apps(c); if (l.isEmpty()) return
         val i = l.indexOfFirst { it.pkg == Inbox.lastApp }

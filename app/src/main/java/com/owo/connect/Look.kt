@@ -14,6 +14,9 @@ import android.widget.FrameLayout
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** CONNECT's perk for the Gold Crown (20 friends): OWO's gold headset and a gold widget glow */
+object Perk { var on = false }
+
 object Pal {
     // Fixed colours (OWO himself, things drawn on a fixed colour)
     const val NAVY = 0xFF151A28.toInt()
@@ -30,7 +33,7 @@ object Pal {
     var track = 0; var paleBlue = 0; var palePeach = 0; var glass = 0; var edge = 0; var mine = 0
     init { set(false) }
 
-    fun sync(c: Context) = set((c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+    fun sync(c: Context): Boolean { Perk.on = Love.friends(c) >= 20; return set((c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES) }
 
     fun set(night: Boolean): Boolean {
         val changed = night != dark || navy == 0

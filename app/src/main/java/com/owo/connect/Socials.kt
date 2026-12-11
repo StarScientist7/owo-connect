@@ -7,7 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 
-class Social(val pkg: String, val name: String, val color: Int)
+class Social(val pkg: String, val name: String, val color: Int, val custom: Boolean = false)   // custom = added by the person, swipe bar only (never read into the inbox)
 
 object Socials {
     private val KNOWN = listOf(
@@ -38,28 +38,52 @@ object Socials {
     private fun prefs(c: Context) = c.getSharedPreferences("prefs", Context.MODE_PRIVATE)
     private var cache: List<Social>? = null; private var cacheAt = 0L
 
-    /** every known app installed on this phone, in CONNECT order (cached for a few seconds) */
-    fun installed(c: Context): List<Social> {
+    /** apps the person added to the swipe bar themselves (any app with an icon) */
+    fun customs(c: Context): Set<String> = prefs(c).getStringSet("custom", emptySet())!!
+    fun addCustom(c: Context, pkg: String) { prefs(c).edit().putStringSet("custom", customs(c) + pkg).apply(); set(c, pkg, true); forget() }
+    fun removeCustom(c: Context, pkg: String) { prefs(c).edit().putStringSet("custom", customs(c) - pkg).apply(); forget() }
+    /** every app with a home-screen icon that could go on the bar (not CONNECT itself, not ones already there) */
+    fun addable(c: Context): List<Social> {
+        val pm = c.packageManager; val taken = byPkg.keys + customs(c) + c.packageName
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }
+            .filter { it.first !in taken }.sortedBy { it.second.lowercase() }.map { Social(it.first, it.second, Pal.RUST, true) }
+    }
+    private fun customSocial(c: Context, pkg: String): Social? = try {
+        val pm = c.packageManager; val ai = pm.getApplicationInfo(pkg, 0)
+        if (!ai.enabled || pm.getLaunchIntentForPackage(pkg) == null) null else Social(pkg, pm.getApplicationLabel(ai).toString(), Pal.RUST, true)
+    } catch (_: Exception) { null }
+
+    /** the swipe bar: followed chat apps plus the person's own additions, in their order */
+    fun bar(c: Context) = installed(c, true).filter { on(c, it.pkg) }
+
+    /** every known app installed on this phone, in CONNECT order (cached for a few seconds); [withCustom] adds the person's own bar apps */
+    fun installed(c: Context, withCustom: Boolean = false): List<Social> {
+        val all = installedAll(c)
+        return if (withCustom) all else all.filter { !it.custom }
+    }
+    private fun installedAll(c: Context): List<Social> {
         val now = System.currentTimeMillis()
         cache?.let { if (now - cacheAt < 5_000) return it }
         val pm = c.packageManager
-        val have = byPkg.values.filter { s -> try { pm.getApplicationInfo(s.pkg, 0).enabled } catch (_: Exception) { false } }
+        val have = byPkg.values.filter { s -> try { pm.getApplicationInfo(s.pkg, 0).enabled } catch (_: Exception) { false } } +
+            customs(c).filter { it !in byPkg }.mapNotNull { customSocial(c, it) }
         val order = prefs(c).getString("order", "")!!.split(",").filter { it.isNotBlank() }
-        val sorted = have.sortedBy { s -> order.indexOf(s.pkg).let { if (it < 0) 1000 + KNOWN.indexOf(s) else it } }
+        val sorted = have.sortedBy { s -> order.indexOf(s.pkg).let { if (it < 0) (if (s.custom) 2000 else 1000 + KNOWN.indexOf(s)) else it } }
         cache = sorted; cacheAt = now
         return sorted
     }
     fun forget() { cache = null }
     /** the apps the person follows (all installed ones unless switched off) */
     fun followed(c: Context) = installed(c).filter { on(c, it.pkg) }
-    fun on(c: Context, pkg: String) = byPkg.containsKey(pkg) && pkg !in prefs(c).getStringSet("off", emptySet())!!
+    fun on(c: Context, pkg: String) = (byPkg.containsKey(pkg) || pkg in customs(c)) && pkg !in prefs(c).getStringSet("off", emptySet())!!
     fun set(c: Context, pkg: String, on: Boolean) {
         val off = prefs(c).getStringSet("off", emptySet())!!.toMutableSet()
         if (on) off -= pkg else off += pkg
         prefs(c).edit().putStringSet("off", off).apply()
     }
     fun move(c: Context, pkg: String, by: Int) {
-        val l = installed(c).map { it.pkg }.toMutableList()
+        val l = installed(c, true).map { it.pkg }.toMutableList()
         val i = l.indexOf(pkg); val j = (i + by).coerceIn(0, l.size - 1)
         if (i < 0 || i == j) return
         l.removeAt(i); l.add(j, pkg)

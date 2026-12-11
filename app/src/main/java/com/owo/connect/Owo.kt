@@ -495,12 +495,13 @@ class Owo(c: Context, private val portrait: Boolean = false) : View(c) {
 
     /** iris headset band, two ear cups, and a mic boom by his mouth (pushed up over his eyes while napping) */
     private fun drawHeadset(c: Canvas, cx: Float, cy: Float, fx: Float, r: Float, napping: Boolean) {
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = d(2.2f); p.color = Pal.RUST
+        val hs = if (Perk.on) 0xFFE8B23A.toInt() else Pal.RUST       // Gold Crown: the VIP operator's gold headset
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = d(2.2f); p.color = hs
         rr.set(cx - r * 1.12f, cy - r * 1.22f, cx + r * 1.12f, cy + r * 0.9f); c.drawArc(rr, 195f, 150f, false, p)
         p.style = Paint.Style.FILL
         for (side in listOf(-1f, 1f)) { rr.set(cx + side * r * 1.08f - d(2.6f), cy - r * 0.42f, cx + side * r * 1.08f + d(2.6f), cy + r * 0.2f); c.drawRoundRect(rr, d(2f), d(2f), p) }
         if (napping) {                                                                      // headset slid down over his eyes like a sleep mask
-            p.color = alpha(Pal.RUST, 0.9f); rr.set(fx - r * 0.75f, cy - r * 0.2f, fx + r * 0.75f, cy + r * 0.14f); c.drawRoundRect(rr, d(3f), d(3f), p)
+            p.color = alpha(hs, 0.9f); rr.set(fx - r * 0.75f, cy - r * 0.2f, fx + r * 0.75f, cy + r * 0.14f); c.drawRoundRect(rr, d(3f), d(3f), p)
             return
         }
         val sx = cx + face * r * 1.08f; val sy = cy + r * 0.1f

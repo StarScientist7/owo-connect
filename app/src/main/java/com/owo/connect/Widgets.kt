@@ -9,7 +9,7 @@ class UnreadWidget : OwoWidget() {
         cv.card(w, h, Pal.white, 22f, Pal.edge)
         val apps = Socials.followed(c).map { it to Inbox.unread(c, it.pkg) }.filter { it.second > 0 }
         val total = apps.sumOf { it.second }
-        if (apps.isNotEmpty()) cv.glow(w, h, h, h * 0.35f, apps.take(4).map { it.first.color }.let { if (it.size == 1) it + it else it }.toIntArray(), 22f, 0x55)
+        if (apps.isNotEmpty()) cv.glow(w, h, h, h * 0.35f, (if (Perk.on) intArrayOf(0xFFB8860B.toInt(), 0xFFFFE08A.toInt(), 0xFFB8860B.toInt()) else apps.take(4).map { it.first.color }.let { if (it.size == 1) it + it else it }.toIntArray()), 22f, 0x55)
         cv.text("CONNECT", 16f, 26f, 11.5f, Pal.rust, HEAD, spacing = 0.12f)
         if (total == 0) {
             cv.text("All caught up", 16f, h / 2 + 12f, 19f, Pal.navy, DISPLAY, max = w - 32f)
