@@ -131,6 +131,7 @@ object Kit {
             box.addView(r, lin(MATCH, WRAP))
         }
         btn(a, box, "Support & feedback ♥", true, 16) { dlg.dismiss(); support(a) }
+        box.addView(Love.shareRow(a, { t, s, c -> a.label(t, s, c) }, Pal.navy, Pal.ink2, Pal.rust, Pal.track))
         val tools = LinearLayout(a)
         fun tile(word: String, icon: String, go: () -> Unit) {
             val t = LinearLayout(a).apply {
@@ -287,12 +288,8 @@ object Kit {
         box.addView(View(a).apply { setBackgroundColor(Pal.track) }, lin(MATCH, a.dpi(1)).apply { topMargin = a.dpi(18); bottomMargin = a.dpi(16) })
         box.addView(a.label("Support OWO", 18f, Pal.navy, HEAD).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
         body(a, box, Support.NOTE, 14f)
-        box.addView(LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = shape(Pal.palePeach, a.dp(20f)); setPadding(0, a.dpi(14), 0, a.dpi(14))
-            addView(a.label(Support.NETWORK, 12.5f, Pal.ink2, HEAD).apply { gravity = Gravity.CENTER }); addView(a.label(Support.NUMBER, 28f, Pal.rust, HEAD).apply { gravity = Gravity.CENTER })
-        }, lin(MATCH, WRAP).apply { topMargin = a.dpi(14) })
-        btn(a, box, "Send with MTN MoMo", true, 14) { Support.dial(a) }
-        btn(a, box, "Copy number", false, 10) { Support.copy(a) }
+        body(a, box, Support.SOON, 14f)
+        btn(a, box, "Tell a friend", true, 14) { dlg.dismiss(); share(a) }
         dlg.show()
     }
     fun tip(a: Activity) {
