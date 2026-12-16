@@ -131,7 +131,7 @@ object Kit {
             box.addView(r, lin(MATCH, WRAP))
         }
         btn(a, box, "Support & feedback ♥", true, 16) { dlg.dismiss(); support(a) }
-        box.addView(Love.shareRow(a, { t, s, c -> a.label(t, s, c) }, Pal.navy, Pal.ink2, Pal.rust, Pal.track))
+        box.addView(Love.shareRow(a, { t, s, c -> a.label(t, s, c) }, Pal.navy, Pal.ink2, Pal.rust, Pal.track, ask = { off -> countsOff(a, off) }))
         val tools = LinearLayout(a)
         fun tile(word: String, icon: String, go: () -> Unit) {
             val t = LinearLayout(a).apply {
@@ -209,6 +209,15 @@ object Kit {
         body(a, box, ShareApp.offlineLine(a), 13.5f)
         box.addView(a.quiet("Send a link instead") { dlg.dismiss(); ShareApp.send(a) }, lin(MATCH, WRAP))
         box.addView(a.quiet("Not now") { dlg.dismiss() }, lin(MATCH, WRAP))
+        dlg.show()
+    }
+    /** the tiny "why" before counts go off, in DROP's own sheet style */
+    fun countsOff(a: Activity, off: () -> Unit) {
+        val (dlg, box) = a.openSheet()
+        head(a, box, "Before you switch off…")
+        body(a, box, Love.WHY, 15f, Pal.navy)
+        btn(a, box, "Keep sharing ♥", true, 18) { dlg.dismiss() }
+        box.addView(a.quiet("Switch off") { dlg.dismiss(); off() }, lin(MATCH, WRAP))
         dlg.show()
     }
     fun inviteAsk(a: Activity) {

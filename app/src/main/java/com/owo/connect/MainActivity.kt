@@ -171,6 +171,7 @@ class MainActivity : Activity() {
         else if (Love.newFriends(this) > 0) root.post { if (!isFinishing) Kit.cheer(this) }
         else if (wasWelcomed && Love.shouldAskInvite(this)) root.post { if (!isFinishing && screen == "home") Kit.inviteAsk(this) }
         else if (wasWelcomed && !WhatsNew.shownNow && TipJar.due(this)) root.post { if (!isFinishing && screen == "home") Kit.tip(this) }
+        else if (wasWelcomed && !WhatsNew.shownNow) Love.shareNudge(this)?.let { line -> root.postDelayed({ if (!isFinishing) owo?.say(line) }, 1800) }
     }
     private fun offerUpdate(r: Updater.Release) = Kit.offerUpdate(this, r) { updStrip() }
     private fun updStrip() {
