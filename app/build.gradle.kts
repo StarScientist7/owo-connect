@@ -19,8 +19,8 @@ android {
         applicationId = "com.owo.connect"
         minSdk = 28          // MessagingStyle people (sender_person) need Android 9
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.1.2"
+        versionCode = 6
+        versionName = "1.1.3"
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
