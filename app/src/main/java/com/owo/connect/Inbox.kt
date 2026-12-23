@@ -31,11 +31,17 @@ class Convo(val key: String, val pkg: String, var title: String, var group: Bool
     val msgs = ArrayList<Msg>()
     var unread = 0
     var last = 0L
+    var pinned = false                  // stays on top
+    var muted = false                   // not counted in unread totals, the swipe bar or the widget; OWO stays calm
+    var archived = false                // out of the inbox, under "Archived" at the bottom
     val lastMsg get() = msgs.lastOrNull()
 }
 
 /** what only lives while the app's notification is still up: the real Reply and Open buttons */
-class Live(val sbnKey: String, val reply: Notification.Action?, val open: PendingIntent?)
+/** stale = its notification is gone (swiped, read elsewhere, cleared): the Reply button is KEPT (STAR: replies always reachable)
+ *  and tried; only when the app has really switched it off does CONNECT say "open the app". */
+class Live(val sbnKey: String, val reply: Notification.Action?, val open: PendingIntent?, val stale: Boolean = false,
+           val read: Notification.Action? = null)          // the app's own "Mark as read" button (WhatsApp, Telegram, Messenger...)
 
 object Inbox {
     private const val MAX_CONVOS = 80
@@ -51,13 +57,27 @@ object Inbox {
     fun unlisten(f: () -> Unit) { ls -= f }
 
     // ------------------------------------------------------------------ reading
-    @Synchronized fun list(c: Context, pkg: String? = null): List<Convo> {
+    @Synchronized fun list(c: Context, pkg: String? = null, archived: Boolean = false): List<Convo> {
         load(c)
-        return convos.values.filter { (pkg == null || it.pkg == pkg) && Socials.on(c, it.pkg) && it.msgs.isNotEmpty() }.sortedByDescending { it.last }
+        return convos.values.filter { (pkg == null || it.pkg == pkg) && Socials.on(c, it.pkg) && it.msgs.isNotEmpty() && it.archived == archived }
+            .sortedWith(compareByDescending<Convo> { it.pinned }.thenByDescending { it.last })
     }
+    /** words in the chat's name or any kept message (archived chats too) */
+    @Synchronized fun search(c: Context, q: String): List<Convo> {
+        load(c); val w = q.trim().lowercase()
+        return convos.values.filter { Socials.on(c, it.pkg) && it.msgs.isNotEmpty() &&
+            (it.title.lowercase().contains(w) || it.msgs.any { m -> m.text.lowercase().contains(w) }) }.sortedByDescending { it.last }
+    }
+    @Synchronized fun pin(c: Context, key: String, on: Boolean) { convos[key]?.let { it.pinned = on; if (on) it.archived = false; changed(c) } }
+    @Synchronized fun mute(c: Context, key: String, on: Boolean) { convos[key]?.let { it.muted = on; changed(c) } }
+    @Synchronized fun archive(c: Context, key: String, on: Boolean) { convos[key]?.let { it.archived = on; if (on) it.pinned = false; changed(c) } }
+    fun canMarkRead(key: String) = live[key]?.read != null
     @Synchronized fun get(c: Context, key: String): Convo? { load(c); return convos[key] }
-    @Synchronized fun unread(c: Context, pkg: String? = null) = list(c, pkg).sumOf { it.unread }
+    /** muted chats don't count (STAR, 2026-12-23) */
+    @Synchronized fun unread(c: Context, pkg: String? = null) = list(c, pkg).filter { !it.muted }.sumOf { it.unread }
     fun canReply(key: String) = live[key]?.reply != null
+    /** the reply button outlived its notification: it usually still works, but say so once if it was used */
+    fun replyIsStale(key: String) = live[key]?.stale == true
 
     /** is CONNECT allowed to see notifications? */
     fun allowed(c: Context): Boolean {
@@ -113,7 +133,9 @@ object Inbox {
 
         // the live buttons
         val reply = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
-        live[key] = Live(sbn.key, reply, n.contentIntent)
+        val read = n.actions?.firstOrNull { a -> (Build.VERSION.SDK_INT >= 28 && a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) ||
+            (a.remoteInputs.isNullOrEmpty() && a.title?.toString()?.lowercase()?.let { it.contains("mark as read") || it == "read" || it.contains("mark read") } == true) }
+        live[key] = Live(sbn.key, reply, n.contentIntent, read = read)
         avatar(c, key, n, x)
         if (fresh > 0 || reply != null) changed(c)
     }
@@ -121,7 +143,7 @@ object Inbox {
     /** the app took its notification down: if it did so because the chat was read there, the chat is read here too */
     @Synchronized fun removed(c: Context, sbn: StatusBarNotification, reason: Int) {
         val k = live.entries.firstOrNull { it.value.sbnKey == sbn.key }?.key ?: return
-        live.remove(k)
+        live[k] = live[k]!!.let { Live(it.sbnKey, it.reply, it.open, stale = true) }   // its Mark-as-read button goes with the notification   // keep the Reply button: still works in most apps
         if (reason == NotificationListenerService.REASON_APP_CANCEL || reason == NotificationListenerService.REASON_CLICK ||
             reason == NotificationListenerService.REASON_APP_CANCEL_ALL) convos[k]?.let { it.unread = 0 }
         changed(c)
@@ -140,7 +162,7 @@ object Inbox {
             act.actionIntent.send(c, 0, i)
             convos[key]?.let { it.msgs += Msg("You", text, System.currentTimeMillis(), true); it.unread = 0; it.last = System.currentTimeMillis() }
             changed(c); true
-        } catch (_: Exception) { live[key] = live[key]!!.let { Live(it.sbnKey, null, it.open) }; false }
+        } catch (_: Exception) { live[key] = live[key]!!.let { Live(it.sbnKey, null, it.open, it.stale, it.read) }; false }
     }
 
     /** jump into the real app: straight into this chat while its notification is up, else the app's home */
@@ -155,7 +177,13 @@ object Inbox {
         return Socials.launch(c, pkg).also { if (it) seen(c, key) }
     }
     @Synchronized fun seen(c: Context, key: String) { convos[key]?.let { if (it.unread > 0) { it.unread = 0; changed(c) } } }
-    @Synchronized fun allSeen(c: Context, pkg: String?) { list(c, pkg).forEach { it.unread = 0 }; changed(c) }
+    @Synchronized fun allSeen(c: Context, pkg: String?) { list(c, pkg).forEach { it.unread = 0; markReadThere(c, it.key) }; changed(c) }
+    /** "Mark as read" here also presses the app's own Mark-as-read button, so the chat clears in WhatsApp too. true = it did */
+    @Synchronized fun markRead(c: Context, key: String): Boolean { val did = markReadThere(c, key); convos[key]?.unread = 0; changed(c); return did }
+    private fun markReadThere(c: Context, key: String): Boolean {
+        val a = live[key]?.read ?: return false
+        return try { a.actionIntent.send(); live[key] = live[key]!!.let { Live(it.sbnKey, it.reply, it.open, it.stale) }; true } catch (_: Exception) { false }
+    }
     @Synchronized fun forget(c: Context, key: String) { convos.remove(key); live.remove(key); File(avDir(c), "${key.hashCode()}.png").delete(); changed(c) }
     /** test copies only: put a made-up chat in (screenshots, the tour) */
     @Synchronized fun put(c: Context, cv: Convo) { load(c); convos[cv.key] = cv; changed(c) }
@@ -192,6 +220,7 @@ object Inbox {
                 val o = a.getJSONObject(i)
                 val cv = Convo(o.getString("k"), o.getString("p"), o.optString("n"), o.optBoolean("g"))
                 cv.unread = o.optInt("u"); cv.last = o.optLong("l")
+                cv.pinned = o.optBoolean("pin"); cv.muted = o.optBoolean("mute"); cv.archived = o.optBoolean("arc")
                 val m = o.optJSONArray("m") ?: JSONArray()
                 for (j in 0 until m.length()) m.getJSONObject(j).let { cv.msgs += Msg(it.optString("w"), it.optString("x"), it.optLong("t"), it.optBoolean("me")) }
                 convos[cv.key] = cv
@@ -209,7 +238,7 @@ object Inbox {
     }
     @Synchronized private fun prune() {
         val old = System.currentTimeMillis() - KEEP_MS
-        convos.values.removeAll { it.last in 1 until old }
+        convos.values.removeAll { it.last in 1 until old && !it.pinned }        // pinned chats are kept past 30 days
         if (convos.size > MAX_CONVOS) convos.values.sortedBy { it.last }.take(convos.size - MAX_CONVOS).forEach { convos.remove(it.key) }
     }
     private fun save(c: Context) {
@@ -218,7 +247,8 @@ object Inbox {
             for (cv in convos.values) {
                 val m = JSONArray()
                 cv.msgs.forEach { m.put(JSONObject().put("w", it.who).put("x", it.text).put("t", it.t).put("me", it.mine)) }
-                a.put(JSONObject().put("k", cv.key).put("p", cv.pkg).put("n", cv.title).put("g", cv.group).put("u", cv.unread).put("l", cv.last).put("m", m))
+                a.put(JSONObject().put("k", cv.key).put("p", cv.pkg).put("n", cv.title).put("g", cv.group).put("u", cv.unread).put("l", cv.last).put("m", m)
+                    .put("pin", cv.pinned).put("mute", cv.muted).put("arc", cv.archived))
             }
             a.toString()
         }

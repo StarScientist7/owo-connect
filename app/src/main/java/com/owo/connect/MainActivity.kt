@@ -35,6 +35,9 @@ class MainActivity : Activity() {
     private var screen = "home"                 // home or chat
     private var chatKey: String? = null
     private var filter: String? = null          // one app's chats only, or all
+    private var archivedView = false            // showing the archived chats
+    private var query: String? = null           // search open (null = closed)
+    private var searchBox: EditText? = null
     private var scroll: ScrollView? = null
     private var dyn: LinearLayout? = null       // the part of Home that refreshes
     private var msgsBox: LinearLayout? = null
@@ -56,6 +59,10 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
         window.decorView.systemUiVisibility = if (Pal.dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
         root = Aurora(this); setContentView(root)
+        // Android 15+ draws every app edge to edge: keep CONNECT's content clear of the status and navigation bars
+        root.setOnApplyWindowInsetsListener { v, ins ->
+            v.setPadding(ins.systemWindowInsetLeft, ins.systemWindowInsetTop, ins.systemWindowInsetRight, ins.systemWindowInsetBottom); ins
+        }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) Demo.seed(this)
         if (BuildConfig.DEBUG && intent.hasExtra("real")) getSharedPreferences("prefs", MODE_PRIVATE).edit().putBoolean("realApps", intent.getBooleanExtra("real", false)).apply()
         if (firstRun == null) firstRun = !Tour.welcomed(this)
@@ -150,7 +157,7 @@ class MainActivity : Activity() {
         if (Inbox.get(this, k) != null) openChat(k)
     }
     override fun onResume() {
-        super.onResume(); Inbox.listen(listener); Socials.forget(); refresh()
+        super.onResume(); lockCheck(); Inbox.listen(listener); Socials.forget(); refresh()
         Edge.poke()
         Updater.resume(this); Love.onReply = { Kit.reply(this, it) }; Love.resume(this)
         lastTouch = System.currentTimeMillis(); factsThisVisit = 0; root.removeCallbacks(idle); root.postDelayed(idle, 5_000)
@@ -158,8 +165,52 @@ class MainActivity : Activity() {
         Updater.check(this, Kit.REPO, false) { r -> updStrip(); if (screen == "home") r?.let { offerUpdate(it) } }
     }
     override fun onPause() { root.removeCallbacks(idle); Inbox.unlisten(listener); Love.onReply = null; Love.pause(this); super.onPause() }
+    override fun onStop() { Lock.left(); declined = false; super.onStop() }
+
+    // ------------------------------------------------------------------ the lock (fingerprint / face / phone PIN)
+    private var cover: View? = null
+    private var asking = false
+    private var declined = false      // cancelled the sheet: wait for a tap on Unlock (no pop-up loop)
+    /** locked: a plain cover goes over everything, then the phone's own unlock sheet. Recents never show the chats while it's on */
+    private fun lockCheck() {
+        if (Lock.on(this)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        if (!Lock.locked(this)) { Lock.back(); cover?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }; cover = null; return }
+        if (cover == null) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(Pal.bg); isClickable = true
+                addView(Icon(this@MainActivity, "lock", Pal.rust, 56), lin(dpi(72), dpi(72)))
+                addView(label("OWO CONNECT is locked", 19f, Pal.navy, HEAD).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(14) })
+                addView(label("Your chats wait behind your phone's lock. OWO promises not to peek 🙈", 13.5f, Pal.ink2).apply { gravity = Gravity.CENTER; setPadding(dpi(36), 0, dpi(36), 0) },
+                    lin(WRAP, WRAP).apply { topMargin = dpi(6) })
+                addView(label("Unlock", 15.5f, Color.WHITE, HEAD).apply {
+                    gravity = Gravity.CENTER; background = shape(Pal.rust, dpi(24).toFloat()); setPadding(dpi(34), dpi(12), dpi(34), dpi(12))
+                    setOnClickListener { declined = false; askUnlock() }
+                }, lin(WRAP, WRAP).apply { topMargin = dpi(22) })
+            }
+            addContentView(c, android.view.ViewGroup.LayoutParams(MATCH, MATCH)); cover = c
+        }
+        if (!declined) askUnlock()
+    }
+    private fun askUnlock() {
+        if (asking) return; asking = true
+        Lock.ask(this) { ok -> asking = false; declined = !ok; if (ok) lockCheck() }
+    }
+    @Deprecated("old but fine") override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(req, res, data)
+        if (Lock.result(req, res)) { asking = false; declined = res != RESULT_OK; lockCheck(); return }
+        if (req == REQ_WALL) { val u = data?.data
+            if (res == RESULT_OK && u != null) {
+                val key = wpFor; if (wpAll && key != null) Wallpaper.useAll(this, key)
+                if (Wallpaper.savePhoto(this, if (wpAll) null else key, u)) show() else toast("Couldn't open that picture. Try another?")
+            }; return }
+        // Back up & restore (the buttons opened the picker but the answer was never caught before 2026-12-23)
+        Kit.backupResult(this, req, res == RESULT_OK, data?.data) { show() }
+    }
     @Deprecated("old but fine") override fun onBackPressed() {
         if (screen == "chat") { screen = "home"; chatKey = null; show(); return }
+        if (query != null) { query = null; refresh(); return }
+        if (archivedView) { archivedView = false; refresh(); return }
         if (filter != null) { filter = null; refresh(); return }
         @Suppress("DEPRECATION") super.onBackPressed()
     }
@@ -220,6 +271,8 @@ class MainActivity : Activity() {
             addView(Icon(this@MainActivity, kind, Pal.navy, 20), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
             setOnClickListener { go() }
         }.also { tools.addView(it, lin(dpi(38), dpi(38)).apply { leftMargin = dpi(6) }) }
+        tool("search", "Search chats") { query = if (query == null) "" else null; refresh()
+            if (query != null) searchBox?.post { searchBox?.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(searchBox, 0) } }
         tool("share", "Share OWO CONNECT") { Kit.share(this) }
         tool("grid", "Your apps") { appsSheet() }
         aboutV = tool("info", "About") { about() }
@@ -263,9 +316,28 @@ class MainActivity : Activity() {
     }
 
     private var markRect: (() -> android.graphics.RectF)? = null
+    /** search results for [q] */
+    private fun results(q: String): LinearLayout {
+        val found = Inbox.search(this, q)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (found.isEmpty()) list.addView(label("Nothing with \"$q\" yet. OWO looked under every chat 🔍", 13.5f, Pal.ink2, MED).apply { gravity = Gravity.CENTER; setPadding(0, dpi(24), 0, 0) }, lin(MATCH, WRAP))
+        for (cv in found) list.addView(chatRow(cv, q), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+        return list
+    }
+    /** typing in search: redraw only what's under the box, so the keyboard never loses its place (a full redraw dropped letters) */
+    private fun searchOnly() {
+        val box = dyn; val et = searchBox; val q = query ?: return
+        if (box == null || et == null || et.parent !== box || q.isBlank()) { refresh(); return }
+        val at = box.indexOfChild(et)
+        while (box.childCount > at + 1) box.removeViewAt(at + 1)
+        val list = results(q); listV = list
+        box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+    }
+
     private fun refresh() {
         if (screen == "chat") { fillChat(); return }
         val box = dyn ?: return
+        val typingNow = searchBox?.hasFocus() == true                     // before the box is cleared (that drops focus)
         box.removeAllViews(); setupV = null; edgeV = null
         val allowed = Inbox.allowed(this)
         val apps = Socials.followed(this)
@@ -298,6 +370,43 @@ class MainActivity : Activity() {
         hs.addView(row); appsV = hs
         box.addView(hs, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
 
+        // search: names and messages, archived chats included
+        query?.let { q ->
+            val et = searchBox ?: EditText(this).apply {
+                hint = "Search names and messages"; setTextColor(Pal.navy); setHintTextColor(Pal.ink2); textSize = 15.5f; typeface = MED; maxLines = 1
+                inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_SEARCH
+                background = shape(Pal.white, dp(24f), dpi(1), Pal.edge); setPadding(dpi(18), dpi(11), dpi(18), dpi(11))
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(e: android.text.Editable?) { if (query != null && query != e.toString()) { query = e.toString(); searchOnly() } }
+                    override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                    override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                })
+            }.also { searchBox = it }
+            val typing = typingNow || et.hasFocus()
+            (et.parent as? android.view.ViewGroup)?.removeView(et)
+            box.addView(et, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+            if (typing) et.requestFocus()                                    // keep the keyboard up while the list redraws
+            if (q.isNotBlank()) {
+                val list = results(q)
+                listV = list; box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+                return
+            }
+        } ?: run { searchBox = null }
+
+        // archived chats: their own list
+        if (archivedView) {
+            val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            bar.addView(label("Archived chats", 17f, Pal.navy, HEAD), lin(0, WRAP, 1f))
+            bar.addView(textBtn("Back to inbox") { archivedView = false; refresh() })
+            box.addView(bar, lin(MATCH, WRAP).apply { topMargin = dpi(18) })
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val arc = Inbox.list(this, filter, archived = true)
+            if (arc.isEmpty()) list.addView(label("Nothing archived. Hold a chat to tuck it away here.", 13.5f, Pal.ink2, MED).apply { gravity = Gravity.CENTER; setPadding(0, dpi(24), 0, 0) }, lin(MATCH, WRAP))
+            for (cv in arc) list.addView(chatRow(cv), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
+            listV = list; box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+            return
+        }
+
         // one app picked: jump into it
         filter?.let { pkg ->
             val s = Socials.known(pkg)!!
@@ -315,6 +424,16 @@ class MainActivity : Activity() {
         for (cv in chats) list.addView(chatRow(cv), lin(MATCH, WRAP).apply { topMargin = dpi(8) })
         listV = list
         box.addView(list, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        val arcN = Inbox.list(this, filter, archived = true)
+        if (arcN.isNotEmpty()) box.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(16), dpi(12), dpi(16), dpi(12)); isClickable = true
+            background = ripple(shape(Pal.glass, dp(22f), dpi(1), Pal.edge), dp(22f))
+            addView(Icon(this@MainActivity, "archive", Pal.ink2, 22), lin(dpi(26), dpi(26)))
+            addView(label("Archived", 15f, Pal.navy, HEAD), lin(0, WRAP, 1f).apply { leftMargin = dpi(12) })
+            val u = arcN.sumOf { it.unread }
+            addView(label(if (u > 0) "${arcN.size} · $u new" else "${arcN.size}", 13f, Pal.ink2, MED))
+            setOnClickListener { archivedView = true; refresh(); scroll?.post { scroll?.smoothScrollTo(0, 0) } }
+        }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
         if (chats.size >= 3) box.addView(label("Chats stay on this phone for 30 days. Only you can see them.", 12.5f, Pal.ink2, MED).apply { gravity = Gravity.CENTER },
             lin(MATCH, WRAP).apply { topMargin = dpi(18) })
     }
@@ -396,7 +515,7 @@ class MainActivity : Activity() {
         gravity = Gravity.CENTER; minWidth = dpi(20); setPadding(dpi(6), 0, dpi(6), 0); background = shape(Pal.PINK, dp(99f))
     }
 
-    private fun chatRow(cv: Convo): View {
+    private fun chatRow(cv: Convo, q: String? = null): View {
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(12), dpi(12), dpi(14), dpi(12)); isClickable = true
             background = ripple(shape(Pal.glass, dp(22f), dpi(1), Pal.edge), dp(22f))
@@ -407,13 +526,18 @@ class MainActivity : Activity() {
         val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(label(cv.title, 16f, Pal.navy, HEAD).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, lin(0, WRAP, 1f))
-        top.addView(label(whenText(cv.last), 12f, if (cv.unread > 0) Pal.rust else Pal.ink2, if (cv.unread > 0) HEAD else MED), lin(WRAP, WRAP).apply { leftMargin = dpi(8) })
+        if (cv.muted) top.addView(Icon(this, "mute", Pal.ink2, 15), lin(dpi(16), dpi(16)).apply { leftMargin = dpi(6) })
+        if (cv.pinned) top.addView(Icon(this, "pin", Pal.rust, 15), lin(dpi(16), dpi(16)).apply { leftMargin = dpi(6) })
+        val hot = cv.unread > 0 && !cv.muted
+        top.addView(label(whenText(cv.last), 12f, if (hot) Pal.rust else Pal.ink2, if (hot) HEAD else MED), lin(WRAP, WRAP).apply { leftMargin = dpi(8) })
         mid.addView(top)
         val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val m = cv.lastMsg
-        val preview = when { m == null -> ""; m.mine -> "You: ${m.text}"; cv.group && m.who != cv.title -> "${m.who}: ${m.text}"; else -> m.text }
+        val hit = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && !cv.title.lowercase().contains(it) }?.let { w -> cv.msgs.lastOrNull { it.text.lowercase().contains(w) } }
+        val shown = hit ?: m
+        val preview = when { shown == null -> ""; shown.mine -> "You: ${shown.text}"; cv.group && shown.who != cv.title -> "${shown.who}: ${shown.text}"; else -> shown.text }
         bottom.addView(label(preview.replace('\n', ' '), 14f, if (cv.unread > 0) Pal.navy else Pal.ink2, MED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, lin(0, WRAP, 1f))
-        if (cv.unread > 0) bottom.addView(badge(cv.unread), lin(WRAP, dpi(20)).apply { leftMargin = dpi(8) })
+        if (cv.unread > 0) bottom.addView(badge(cv.unread).apply { if (cv.muted) background = shape(Pal.ink2, dp(99f)) }, lin(WRAP, dpi(20)).apply { leftMargin = dpi(8) })
         mid.addView(bottom, lin(MATCH, WRAP).apply { topMargin = dpi(3) })
         row.addView(mid, lin(0, WRAP, 1f).apply { leftMargin = dpi(12) })
         return row
@@ -423,9 +547,68 @@ class MainActivity : Activity() {
         box.addView(label(cv.title, 19f, Pal.navy, DISPLAY).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
         box.addView(label("from ${Socials.known(cv.pkg)?.name}", 13f, Pal.ink2, MED).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
         box.addView(sheetBtn("Open in ${Socials.known(cv.pkg)?.name}", true) { dlg.dismiss(); Inbox.open(this, cv.key) }, lin(MATCH, WRAP).apply { topMargin = dpi(16) })
-        if (cv.unread > 0) box.addView(sheetBtn("Mark as read") { dlg.dismiss(); Inbox.seen(this, cv.key) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
-        box.addView(sheetBtn("Remove from CONNECT") { dlg.dismiss(); Inbox.forget(this, cv.key) }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        val app = Socials.known(cv.pkg)?.name ?: "the app"
+        if (cv.unread > 0 || Inbox.canMarkRead(cv.key)) box.addView(sheetBtn("Mark as read") { dlg.dismiss()
+            toast(if (Inbox.markRead(this, cv.key)) "Read here and in $app ✓" else "Read here ✓ ($app gave no read button this time)") }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        // pin / mute / archive in one row of round buttons
+        val acts = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun act(icon: String, t: String, go: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isClickable = true; setPadding(dpi(6), dpi(8), dpi(6), dpi(8))
+            background = ripple(null, dp(18f)); contentDescription = t
+            addView(FrameLayout(this@MainActivity).apply { background = shape(Pal.paleBlue, dp(99f))
+                addView(Icon(this@MainActivity, icon, Pal.navy, 22), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER)) }, lin(dpi(48), dpi(48)))
+            addView(label(t, 12.5f, Pal.navy, HEAD).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(5) })
+            setOnClickListener { dlg.dismiss(); go() }
+        }.also { acts.addView(it, lin(0, WRAP, 1f)) }
+        act("pin", if (cv.pinned) "Unpin" else "Pin") { Inbox.pin(this, cv.key, !cv.pinned); if (cv.pinned) owoSay("Pinned. ${cv.title.take(14)} gets the front seat 📌") }
+        act("mute", if (cv.muted) "Unmute" else "Mute") { Inbox.mute(this, cv.key, !cv.muted); toast(if (cv.muted) "Muted here. Its messages still come in, just quietly." else "Unmuted") }
+        act("archive", if (cv.archived) "Unarchive" else "Archive") { Inbox.archive(this, cv.key, !cv.archived)
+            if (screen == "chat") onBackPressed(); toast(if (cv.archived) "Archived. Find it at the bottom of your inbox." else "Back in your inbox") }
+        act("image", "Wallpaper") { wallpaperSheet(cv.key) }
+        box.addView(acts, lin(MATCH, WRAP).apply { topMargin = dpi(14) })
+        box.addView(sheetBtn("Remove from CONNECT") { dlg.dismiss(); Inbox.forget(this, cv.key); if (screen == "chat") onBackPressed() }, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
         box.addView(label("Removing only clears it here. The chat stays safe in the app itself.", 12.5f, Pal.ink2, MED).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
+        dlg.show()
+    }
+
+    // ------------------------------------------------------------------ wallpapers
+    private var wpFor: String? = null; private var wpAll = false
+    private fun wallpaperSheet(key: String) {
+        val (dlg, box) = openSheet()
+        box.addView(label("Chat wallpaper", 19f, Pal.navy, DISPLAY).apply { gravity = Gravity.CENTER }, lin(MATCH, WRAP))
+        var all = !Wallpaper.ownFor(this, key)
+        val cur = Wallpaper.of(this, key)
+        val sw = Switch(this).apply { text = "Use for every chat"; isChecked = all; setTextColor(Pal.navy); typeface = MED; textSize = 14.5f
+            setOnCheckedChangeListener { _, v -> all = v } }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Wallpaper.all.chunked(4).forEach { rowIds ->
+            val row = LinearLayout(this)
+            for ((id, name) in rowIds) row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isClickable = true; setPadding(dpi(4), dpi(6), dpi(4), dpi(6))
+                val t = FrameLayout(this@MainActivity).apply {
+                    background = Wallpaper.tile(this@MainActivity, id) ?: shape(if (id == "none") Pal.palePeach else Pal.paleBlue, dp(14f))
+                    clipToOutline = true; outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(14f)) } }
+                    foreground = if (id == cur) shape(0, dp(14f), dpi(3), Pal.rust) else null
+                    if (id == "photo") addView(Icon(this@MainActivity, "image", Pal.navy, 26), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+                }
+                addView(t, lin(dpi(64), dpi(96)))
+                addView(label(name, 12f, Pal.navy, HEAD).apply { gravity = Gravity.CENTER }, lin(WRAP, WRAP).apply { topMargin = dpi(4) })
+                setOnClickListener {
+                    dlg.dismiss()
+                    if (id == "photo") { wpFor = key; wpAll = all
+                        try { @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_WALL) }
+                        catch (_: Exception) { toast("This phone has no photo picker") }
+                        return@setOnClickListener }
+                    if (all) { Wallpaper.useAll(this@MainActivity, key); Wallpaper.set(this@MainActivity, null, id) } else Wallpaper.set(this@MainActivity, key, id)
+                    show()
+                }
+            }, lin(0, WRAP, 1f))
+            repeat(4 - rowIds.size) { row.addView(View(this), lin(0, 1, 1f)) }
+            grid.addView(row, lin(MATCH, WRAP))
+        }
+        box.addView(grid, lin(MATCH, WRAP).apply { topMargin = dpi(12) })
+        box.addView(sw, lin(MATCH, WRAP).apply { topMargin = dpi(10) })
         dlg.show()
     }
 
@@ -498,6 +681,29 @@ class MainActivity : Activity() {
             }
         })
         box.addView(er, lin(MATCH, WRAP))
+        // the lock: right under the swipe bar, same look
+        val lr = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(8), 0, dpi(8)) }
+        lr.addView(Icon(this, "lock", Pal.rust, 26), lin(dpi(34), dpi(34)))
+        val lockSub = label(if (Lock.possible(this)) "Fingerprint, face or your phone's PIN to open CONNECT" else "Set a screen lock on your phone first (Settings › Security)", 12.5f, Pal.ink2, MED)
+        lr.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Lock CONNECT", 15.5f, Pal.navy, HEAD))
+            addView(lockSub)
+        }, lin(0, WRAP, 1f).apply { leftMargin = dpi(12) })
+        lr.addView(Switch(this).apply {
+            isChecked = Lock.on(this@MainActivity); contentDescription = "Lock CONNECT"
+            var busy = false
+            setOnCheckedChangeListener { sw, want ->
+                if (busy || want == Lock.on(this@MainActivity)) return@setOnCheckedChangeListener
+                busy = true
+                Lock.set(this@MainActivity, want) { ok ->
+                    if (!ok) { sw.isChecked = !want; if (want && !Lock.possible(this@MainActivity)) toast("Set a screen lock on your phone first, then come back.") }
+                    else { toast(if (want) "Locked 🔒 CONNECT asks every time you come back." else "Lock off."); lockCheck() }
+                    busy = false
+                }
+            }
+        })
+        box.addView(lr, lin(MATCH, WRAP))
         box.addView(quiet("Clear the whole inbox") { dlg.dismiss(); Inbox.forgetAll(this); toast("Cleared. Your chats are still safe in their apps.") }, lin(MATCH, WRAP).apply { topMargin = dpi(6) })
         dlg.show()
     }
@@ -511,7 +717,7 @@ class MainActivity : Activity() {
         val key = chatKey ?: run { screen = "home"; show(); return }
         val cv = Inbox.get(this, key) ?: run { screen = "home"; show(); return }
         val s = Socials.known(cv.pkg)
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Wallpaper.drawable(this@MainActivity, key) }
         // top bar
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(8), dpi(40), dpi(14), dpi(10)); background = shape(Pal.glass, 0f) }
         bar.addView(FrameLayout(this).apply {
@@ -530,6 +736,11 @@ class MainActivity : Activity() {
             addView(Icon(this@MainActivity, "open", Pal.navy, 20), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
             setOnClickListener { Inbox.open(this@MainActivity, key) }
         }, lin(dpi(40), dpi(40)))
+        bar.addView(FrameLayout(this).apply {
+            isClickable = true; contentDescription = "More: pin, mute, archive, wallpaper"; background = ripple(null, dp(99f))
+            addView(Icon(this@MainActivity, "more", Pal.navy, 22), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+            setOnClickListener { Inbox.get(this@MainActivity, key)?.let { chatMenu(it) } }
+        }, lin(dpi(40), dpi(40)).apply { leftMargin = dpi(4) })
         page.addView(bar, lin(MATCH, WRAP))
         // messages
         val ms = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false }
@@ -595,12 +806,23 @@ class MainActivity : Activity() {
             send.setOnClickListener {
                 val t = et.text.toString().trim()
                 if (t.isEmpty()) return@setOnClickListener
-                if (Inbox.reply(this, cv.key, t)) { et.setText(""); Love.saved(this); TipJar.happy(this); Tour.used(this, "reply"); sentPending = true }
+                val oldButton = Inbox.replyIsStale(cv.key)
+                if (Inbox.reply(this, cv.key, t)) { et.setText(""); Love.saved(this); TipJar.happy(this); Tour.used(this, "reply"); sentPending = true
+                    if (oldButton) toast("Sent with ${Socials.known(cv.pkg)?.name ?: "the app"}'s last reply button. Not there in a minute? Open the chat there.") }
                 else toast("That reply button just went away. Open the chat in $name to answer.")
             }
             row.addView(et, lin(0, WRAP, 1f))
             row.addView(send, lin(dpi(48), dpi(48)).apply { leftMargin = dpi(8) })
-            rb.addView(row)
+            // quick replies: a tap puts it in the box (you still press send)
+            val chips = LinearLayout(this).apply { setPadding(dpi(12), dpi(8), dpi(12), 0) }
+            for (q in QUICK) chips.addView(label(q, 13.5f, Pal.navy, HEAD).apply {
+                isClickable = true; setPadding(dpi(12), dpi(6), dpi(12), dpi(6)); background = ripple(shape(Pal.glass, dp(99f), dpi(1), Pal.edge), dp(99f))
+                setOnClickListener { val cur = et.text.toString(); et.setText(if (cur.isBlank()) q else "$cur $q"); et.setSelection(et.text.length); et.requestFocus() }
+            }, lin(WRAP, WRAP).apply { rightMargin = dpi(6) })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(chips) }, lin(MATCH, WRAP))
+            col.addView(row, lin(MATCH, WRAP))
+            rb.addView(col)
         } else {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dpi(18), dpi(10), dpi(18), dpi(26)) }
             col.addView(label("Quick reply comes back with $name's next message here. For now, answer in $name.", 13f, Pal.ink2, MED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) })
@@ -608,6 +830,9 @@ class MainActivity : Activity() {
             rb.addView(col)
         }
     }
+
+    private val QUICK = listOf("👍", "Okay 👌", "On my way 🏃", "Call you later 📞", "Thank you 🙏", "😂", "❤️")
+    private val REQ_WALL = 4811
 
     // ------------------------------------------------------------------ little helpers
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()

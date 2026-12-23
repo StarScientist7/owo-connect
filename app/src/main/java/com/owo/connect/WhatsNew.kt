@@ -7,9 +7,13 @@ import android.content.pm.ApplicationInfo
 object WhatsNew {
     /** the release these notes belong to: update both with every release.
      *  STAR's rule: at most 5 items and at most 2 jokes (share line + one more); the rest short and plain. */
-    const val FOR = "1.1.3"
+    const val FOR = "1.2.0"
     val ITEMS = listOf(
-        "Share it the OWO way" to "Sending the app to a friend? OWO DROP does it with zero data.")
+        "Lock CONNECT" to "Fingerprint, face or PIN. Your chats stay yours.",
+        "Pin, mute, archive" to "Keep the chats that matter on top. Mute the group that never sleeps.",
+        "Search and wallpapers" to "Find any chat fast, and give each one its own background.",
+        "Quick replies" to "👍, On my way, Call you later… one tap and it's typed.",
+        "Fixed" to "Replies still go through after the notification is gone, and Back up & restore works again.")
 
     private fun p(c: Context) = c.getSharedPreferences("whatsnew", Context.MODE_PRIVATE)
     private fun ver(c: Context) = (c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").removeSuffix("-test")

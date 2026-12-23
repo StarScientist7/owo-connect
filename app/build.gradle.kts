@@ -12,15 +12,15 @@ val keyProps = Properties().apply {
 }
 android {
     namespace = "com.owo.connect"
-    compileSdk = 34
+    compileSdk = 36
     defaultConfig {
         // Play build: ./gradlew bundleRelease -Pplay=true (no self-updater, no install permission)
         buildConfigField("boolean", "PLAY", (project.findProperty("play") == "true").toString())
         applicationId = "com.owo.connect"
         minSdk = 28          // MessagingStyle people (sender_person) need Android 9
-        targetSdk = 34
-        versionCode = 6
-        versionName = "1.1.3"
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.2.0"
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
