@@ -208,6 +208,7 @@ class MainActivity : Activity() {
         Kit.backupResult(this, req, res == RESULT_OK, data?.data) { show() }
     }
     @Deprecated("old but fine") override fun onBackPressed() {
+        if (Tour.back()) return
         if (screen == "chat") { screen = "home"; chatKey = null; show(); return }
         if (query != null) { query = null; refresh(); return }
         if (archivedView) { archivedView = false; refresh(); return }
